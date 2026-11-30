@@ -19,6 +19,7 @@ import { FileGlyph, formatDate, formatSize, isMedia, Logo, StorageBadge, storage
 import { ConfirmDialog, LoginDialog, MoveDialog, NameDialog, UploadDialog } from "@/components/cloudhub/dialogs";
 import { ConnectDriveDialog, ConnectTelegramDialog } from "@/components/cloudhub/connect-dialogs";
 import { MediaViewer } from "@/components/cloudhub/viewer";
+import { WelcomeIntro } from "@/components/cloudhub/welcome";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -172,261 +173,264 @@ function CloudHub() {
   );
 
   return (
-    <div className="flex min-h-screen bg-background bg-sky-mesh"
-      onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setPageDrag(true); } }}
-      onDragLeave={(e) => { if (e.currentTarget === e.target) setPageDrag(false); }}
-      onDrop={(e) => { e.preventDefault(); setPageDrag(false); if (e.dataTransfer.files.length) { setDropped(Array.from(e.dataTransfer.files)); setUploadOpen(true); } }}>
-      <aside className="sticky top-0 hidden h-screen w-72 shrink-0 border-r bg-sidebar/80 backdrop-blur-xl lg:block">{sidebar}</aside>
-      <Sheet open={mobileNav} onOpenChange={setMobileNav}>
-        <SheetContent side="left" className="w-72 bg-sidebar p-0"><SheetTitle className="sr-only">Navigation</SheetTitle>{sidebar}</SheetContent>
-      </Sheet>
+    <>
+      <WelcomeIntro />
+      <div className="flex min-h-screen bg-background bg-sky-mesh"
+        onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setPageDrag(true); } }}
+        onDragLeave={(e) => { if (e.currentTarget === e.target) setPageDrag(false); }}
+        onDrop={(e) => { e.preventDefault(); setPageDrag(false); if (e.dataTransfer.files.length) { setDropped(Array.from(e.dataTransfer.files)); setUploadOpen(true); } }}>
+        <aside className="sticky top-0 hidden h-screen w-72 shrink-0 border-r bg-sidebar/80 backdrop-blur-xl lg:block">{sidebar}</aside>
+        <Sheet open={mobileNav} onOpenChange={setMobileNav}>
+          <SheetContent side="left" className="w-72 bg-sidebar p-0"><SheetTitle className="sr-only">Navigation</SheetTitle>{sidebar}</SheetContent>
+        </Sheet>
 
-      <main className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 border-b bg-background/75 backdrop-blur-xl">
-          <div className="flex items-center gap-3 px-4 py-3 sm:px-8">
-            <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileNav(true)}><Menu /></Button>
-            <div className="relative max-w-xl flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search files and folders…" className="h-10 rounded-xl border-transparent bg-muted/70 pl-10 shadow-none focus-visible:bg-card" />
-              <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border bg-card px-1.5 font-mono text-[10px] text-muted-foreground sm:block">/</kbd>
-            </div>
-            <div className="ml-auto flex items-center gap-2">
-              {isDemoMode() && <span className="hidden rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-foreground md:inline">Demo data</span>}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" className="h-10 gap-2 rounded-xl bg-card" disabled={importing !== null}>
-                    {importing ? <Loader2 className="size-4 animate-spin text-primary" /> : <Download className="size-4 text-primary" />}
-                    <span className="hidden sm:inline">{importing ? "Importing…" : "Import & Connect"}</span>
-                    <ChevronDown className="size-3.5 text-muted-foreground" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
-                  <DropdownMenuItem onSelect={() => { setDropped([]); setUploadOpen(true); }} className="gap-2.5 py-2">
-                    <HardDrive className="size-4 text-local" />
-                    <div className="flex flex-col">
-                      <span className="font-medium">Home Drive</span>
-                      <span className="text-xs text-muted-foreground">Select files from your computer</span>
-                    </div>
-                  </DropdownMenuItem>
-
-                  <DropdownMenuSeparator />
-
-                  <DropdownMenuItem onSelect={runTelegramImport} className="gap-2.5 py-2">
-                    <Send className="size-4 text-telegram" />
-                    <div className="flex flex-col">
-                      <span className="font-medium">
-                        {tgConnected ? "Import from Telegram" : "Connect Telegram"}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {tgConnected ? "" : "Connect your Telegram account"}
-                      </span>
-                    </div>
-                  </DropdownMenuItem>
-                  {tgConnected && (
-                    <DropdownMenuItem onSelect={() => setConnectTgOpen(true)} className="gap-2 pl-8 text-xs text-muted-foreground">
-                      <Settings2 className="size-3.5" />
-                      Telegram Settings / Change
-                    </DropdownMenuItem>
-                  )}
-
-                  <DropdownMenuSeparator />
-
-                  <DropdownMenuItem onSelect={runDriveImport} className="gap-2.5 py-2">
-                    <Cloud className="size-4 text-drive" />
-                    <div className="flex flex-col">
-                      <span className="font-medium">
-                        {driveConnected ? "Import from Google Drive" : "Connect Google Drive"}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {driveConnected ? "" : ""}
-                      </span>
-                    </div>
-                  </DropdownMenuItem>
-                  {driveConnected && (
-                    <DropdownMenuItem onSelect={() => setConnectDriveOpen(true)} className="gap-2 pl-8 text-xs text-muted-foreground">
-                      <Settings2 className="size-3.5" />
-                      Google Drive Settings / Change
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-        </header>
-
-        <div className="px-4 pb-16 pt-7 sm:px-8">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
-            <div className="min-w-0">
-              <nav className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
-                <button onClick={() => go(null)} className="rounded px-1 hover:text-foreground">My Drive</button>
-                {crumbs.map((c) => (
-                  <span key={c.id} className="flex items-center gap-1"><ChevronRight className="size-3.5" />
-                    <button onClick={() => go(c.id)} className="rounded px-1 hover:text-foreground">{c.name}</button></span>
-                ))}
-              </nav>
-              <h1 className="mt-1.5 truncate text-3xl font-semibold tracking-tight sm:text-4xl">{currentName}</h1>
-              <p className="mt-1.5 text-sm text-muted-foreground">
-                {folders.length} folder{folders.length === 1 ? "" : "s"} · {files.length} file{files.length === 1 ? "" : "s"} · {formatSize(totalSize)}
-              </p>
-            </div>
-            <div className="flex items-center gap-1 rounded-xl border bg-card p-1 shadow-soft">
-              <button onClick={() => refresh()} className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:text-foreground" aria-label="Refresh"><RefreshCw className={cn("size-4", list.isFetching && "animate-spin")} /></button>
-              <span className="mx-0.5 h-5 w-px bg-border" />
-              {(["grid", "list"] as const).map((v) => (
-                <button key={v} onClick={() => setView(v)} aria-label={`${v} view`}
-                  className={cn("grid size-8 place-items-center rounded-lg transition-colors", view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
-                  {v === "grid" ? <Grid2x2 className="size-4" /> : <List className="size-4" />}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {list.isLoading ? (
-            <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">{Array.from({ length: 10 }).map((_, i) => <Skeleton key={i} className="aspect-[4/3] rounded-2xl" />)}</div>
-          ) : (
-            <>
-              {folders.length > 0 && (
-                <section className="mt-8">
-                  <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">Folders</h2>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-                    {folders.map((f) => (
-                      <div key={f.id} onDoubleClick={() => go(f.id)} onClick={() => go(f.id)}
-                        className="group grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border bg-card p-3.5 shadow-soft transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-elegant">
-                        <div className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary transition-colors group-hover:bg-gradient-primary group-hover:text-primary-foreground"><Folder className="size-5" /></div>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">{f.name}</p>
-                          <p className="text-xs text-muted-foreground">{f.files} files · {f.folders} folders</p>
-                        </div>
-                        <ItemMenu onRename={() => setRenaming({ kind: "folder", item: f })} onMove={() => setMoving({ kind: "folder", item: f })} onDelete={() => setDeleting({ kind: "folder", item: f })} />
+        <main className="min-w-0 flex-1">
+          <header className="sticky top-0 z-20 border-b bg-background/75 backdrop-blur-xl">
+            <div className="flex items-center gap-3 px-4 py-3 sm:px-8">
+              <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileNav(true)}><Menu /></Button>
+              <div className="relative max-w-xl flex-1">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search files and folders…" className="h-10 rounded-xl border-transparent bg-muted/70 pl-10 shadow-none focus-visible:bg-card" />
+                <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border bg-card px-1.5 font-mono text-[10px] text-muted-foreground sm:block">/</kbd>
+              </div>
+              <div className="ml-auto flex items-center gap-2">
+                {isDemoMode() && <span className="hidden rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-foreground md:inline">Demo data</span>}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" className="h-10 gap-2 rounded-xl bg-card" disabled={importing !== null}>
+                      {importing ? <Loader2 className="size-4 animate-spin text-primary" /> : <Download className="size-4 text-primary" />}
+                      <span className="hidden sm:inline">{importing ? "Importing…" : "Import & Connect"}</span>
+                      <ChevronDown className="size-3.5 text-muted-foreground" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuItem onSelect={() => { setDropped([]); setUploadOpen(true); }} className="gap-2.5 py-2">
+                      <HardDrive className="size-4 text-local" />
+                      <div className="flex flex-col">
+                        <span className="font-medium">Home Drive</span>
+                        <span className="text-xs text-muted-foreground">Select files from your computer</span>
                       </div>
-                    ))}
-                  </div>
-                </section>
-              )}
+                    </DropdownMenuItem>
 
-              <section className="mt-9">
-                <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">Files</h2>
-                {files.length === 0 ? (
-                  <div className="grid place-items-center rounded-3xl border border-dashed bg-card/60 px-6 py-16 text-center">
-                    <div className="mb-4 grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary"><CloudUpload className="size-7" /></div>
-                    <p className="font-medium">{q ? "No matches found" : "Nothing here yet"}</p>
-                    <p className="mt-1 max-w-sm text-sm text-muted-foreground">{q ? "Try a different search or source filter." : "Drag files anywhere on this page, or import from Telegram, Google Drive or Home Drive."}</p>
-                    {!q && <Button className="mt-5" onClick={() => { setDropped([]); setUploadOpen(true); }}>Upload files</Button>}
-                  </div>
-                ) : view === "grid" ? (
-                  <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-                    {files.map((f) => (
-                      <div key={f.id} className="group overflow-hidden rounded-2xl border bg-card shadow-soft transition-all hover:-translate-y-0.5 hover:shadow-elegant">
-                      <button onClick={() => open(f)} aria-label={`Open ${f.name}`} className="relative block aspect-[4/3] w-full overflow-hidden bg-muted">
-                        {f.mime.startsWith("image/") && contentUrl(f) ? (
-                          <img src={contentUrl(f)} alt={f.name} loading="lazy" className="size-full object-cover transition-transform duration-500 group-hover:scale-105" />
-                        ) : f.mime.startsWith("video/") ? (
-                          <>
-                            <div className="grid size-full place-items-center bg-linear-to-br from-secondary to-muted">
-                              <FileGlyph mime={f.mime} className="size-10 text-primary/60" />
-                            </div>
-                            <img
-                              src={`/api/files/${f.id}/thumbnail`}
-                              alt={f.name}
-                              loading="lazy"
-                              onError={(e) => { e.currentTarget.style.display = "none"; }}
-                              className="absolute inset-0 size-full object-cover transition-transform duration-500 group-hover:scale-105"
-                            />
-                          </>
-                        ) : (
-                          <div className="grid size-full place-items-center bg-linear-to-br from-secondary to-muted">
-                            <FileGlyph mime={f.mime} className="size-10 text-primary/60" />
-                          </div>
+                    <DropdownMenuSeparator />
+
+                    <DropdownMenuItem onSelect={runTelegramImport} className="gap-2.5 py-2">
+                      <Send className="size-4 text-telegram" />
+                      <div className="flex flex-col">
+                        <span className="font-medium">
+                          {tgConnected ? "Import from Telegram" : "Connect Telegram"}
+                        </span>
+                        {!tgConnected && (
+                          <span className="text-xs text-muted-foreground">Connect your Telegram account</span>
                         )}
-                        {f.mime.startsWith("video/") && (
-                            <span className="absolute inset-0 grid place-items-center">
-                              <span className="grid size-12 place-items-center rounded-full bg-background/85 text-primary shadow-lg backdrop-blur transition-transform group-hover:scale-110"><Play className="ml-0.5 size-5 fill-current" /></span>
-                            </span>
-                          )}
-                          <StorageBadge storage={f.storage} className="absolute left-2.5 top-2.5 bg-card/90 backdrop-blur" />
-                        </button>
-                        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-3">
-                          <div className="min-w-0 cursor-pointer" onClick={() => open(f)}>
+                      </div>
+                    </DropdownMenuItem>
+                    {tgConnected && (
+                      <DropdownMenuItem onSelect={() => setConnectTgOpen(true)} className="gap-2 pl-8 text-xs text-muted-foreground">
+                        <Settings2 className="size-3.5" />
+                        Telegram Settings / Change
+                      </DropdownMenuItem>
+                    )}
+
+                    <DropdownMenuSeparator />
+
+                    <DropdownMenuItem onSelect={runDriveImport} className="gap-2.5 py-2">
+                      <Cloud className="size-4 text-drive" />
+                      <div className="flex flex-col">
+                        <span className="font-medium">
+                          {driveConnected ? "Import from Google Drive" : "Connect Google Drive"}
+                        </span>
+                        {!driveConnected && (
+                          <span className="text-xs text-muted-foreground">Connect your Google account</span>
+                        )}
+                      </div>
+                    </DropdownMenuItem>
+                    {driveConnected && (
+                      <DropdownMenuItem onSelect={() => setConnectDriveOpen(true)} className="gap-2 pl-8 text-xs text-muted-foreground">
+                        <Settings2 className="size-3.5" />
+                        Google Drive Settings / Change
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </div>
+          </header>
+
+          <div className="px-4 pb-16 pt-7 sm:px-8">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
+              <div className="min-w-0">
+                <nav className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
+                  <button onClick={() => go(null)} className="rounded px-1 hover:text-foreground">My Drive</button>
+                  {crumbs.map((c) => (
+                    <span key={c.id} className="flex items-center gap-1"><ChevronRight className="size-3.5" />
+                      <button onClick={() => go(c.id)} className="rounded px-1 hover:text-foreground">{c.name}</button></span>
+                  ))}
+                </nav>
+                <h1 className="mt-1.5 truncate text-3xl font-semibold tracking-tight sm:text-4xl">{currentName}</h1>
+                <p className="mt-1.5 text-sm text-muted-foreground">
+                  {folders.length} folder{folders.length === 1 ? "" : "s"} · {files.length} file{files.length === 1 ? "" : "s"} · {formatSize(totalSize)}
+                </p>
+              </div>
+              <div className="flex items-center gap-1 rounded-xl border bg-card p-1 shadow-soft">
+                <button onClick={() => refresh()} className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:text-foreground" aria-label="Refresh"><RefreshCw className={cn("size-4", list.isFetching && "animate-spin")} /></button>
+                <span className="mx-0.5 h-5 w-px bg-border" />
+                {(["grid", "list"] as const).map((v) => (
+                  <button key={v} onClick={() => setView(v)} aria-label={`${v} view`}
+                    className={cn("grid size-8 place-items-center rounded-lg transition-colors", view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
+                    {v === "grid" ? <Grid2x2 className="size-4" /> : <List className="size-4" />}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {list.isLoading ? (
+              <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">{Array.from({ length: 10 }).map((_, i) => <Skeleton key={i} className="aspect-[4/3] rounded-2xl" />)}</div>
+            ) : (
+              <>
+                {folders.length > 0 && (
+                  <section className="mt-8">
+                    <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">Folders</h2>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                      {folders.map((f) => (
+                        <div key={f.id} onDoubleClick={() => go(f.id)} onClick={() => go(f.id)}
+                          className="group grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border bg-card p-3.5 shadow-soft transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-elegant">
+                          <div className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary transition-colors group-hover:bg-gradient-primary group-hover:text-primary-foreground"><Folder className="size-5" /></div>
+                          <div className="min-w-0">
                             <p className="truncate text-sm font-medium">{f.name}</p>
-                            <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">{formatSize(f.size)} · {formatDate(f.created_at)}</p>
+                            <p className="text-xs text-muted-foreground">{f.files} files · {f.folders} folders</p>
                           </div>
+                          <ItemMenu onRename={() => setRenaming({ kind: "folder", item: f })} onMove={() => setMoving({ kind: "folder", item: f })} onDelete={() => setDeleting({ kind: "folder", item: f })} />
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                <section className="mt-9">
+                  <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">Files</h2>
+                  {files.length === 0 ? (
+                    <div className="grid place-items-center rounded-3xl border border-dashed bg-card/60 px-6 py-16 text-center">
+                      <div className="mb-4 grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary"><CloudUpload className="size-7" /></div>
+                      <p className="font-medium">{q ? "No matches found" : "Nothing here yet"}</p>
+                      <p className="mt-1 max-w-sm text-sm text-muted-foreground">{q ? "Try a different search or source filter." : "Drag files anywhere on this page, or import from Telegram, Google Drive or Home Drive."}</p>
+                      {!q && <Button className="mt-5" onClick={() => { setDropped([]); setUploadOpen(true); }}>Upload files</Button>}
+                    </div>
+                  ) : view === "grid" ? (
+                    <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+                      {files.map((f) => (
+                        <div key={f.id} className="group overflow-hidden rounded-2xl border bg-card shadow-soft transition-all hover:-translate-y-0.5 hover:shadow-elegant">
+                          <button onClick={() => open(f)} aria-label={`Open ${f.name}`} className="relative block aspect-[4/3] w-full overflow-hidden bg-muted">
+                            {f.mime.startsWith("image/") && contentUrl(f) ? (
+                              <img src={contentUrl(f)} alt={f.name} loading="lazy" className="size-full object-cover transition-transform duration-500 group-hover:scale-105" />
+                            ) : f.mime.startsWith("video/") ? (
+                              <>
+                                <div className="grid size-full place-items-center bg-linear-to-br from-secondary to-muted">
+                                  <FileGlyph mime={f.mime} className="size-10 text-primary/60" />
+                                </div>
+                                <img
+                                  src={`/api/files/${f.id}/thumbnail`}
+                                  alt={f.name}
+                                  loading="lazy"
+                                  onError={(e) => { e.currentTarget.style.display = "none"; }}
+                                  className="absolute inset-0 size-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                />
+                              </>
+                            ) : (
+                              <div className="grid size-full place-items-center bg-linear-to-br from-secondary to-muted">
+                                <FileGlyph mime={f.mime} className="size-10 text-primary/60" />
+                              </div>
+                            )}
+                            {f.mime.startsWith("video/") && (
+                              <span className="absolute inset-0 grid place-items-center">
+                                <span className="grid size-12 place-items-center rounded-full bg-background/85 text-primary shadow-lg backdrop-blur transition-transform group-hover:scale-110"><Play className="ml-0.5 size-5 fill-current" /></span>
+                              </span>
+                            )}
+                            <StorageBadge storage={f.storage} className="absolute left-2.5 top-2.5 bg-card/90 backdrop-blur" />
+                          </button>
+                          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-3">
+                            <div className="min-w-0 cursor-pointer" onClick={() => open(f)}>
+                              <p className="truncate text-sm font-medium">{f.name}</p>
+                              <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">{formatSize(f.size)} · {formatDate(f.created_at)}</p>
+                            </div>
+                            <ItemMenu file={f} onRename={() => setRenaming({ kind: "file", item: f })} onMove={() => setMoving({ kind: "file", item: f })} onDelete={() => setDeleting({ kind: "file", item: f })} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="overflow-hidden rounded-2xl border bg-card shadow-soft">
+                      <div className="hidden grid-cols-[minmax(0,1fr)_140px_100px_120px_40px] gap-4 border-b bg-muted/40 px-4 py-2.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground md:grid">
+                        <span>Name</span><span>Source</span><span>Size</span><span>Added</span><span />
+                      </div>
+                      {files.map((f) => (
+                        <div key={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b px-4 py-2.5 last:border-0 hover:bg-muted/40 md:grid-cols-[minmax(0,1fr)_140px_100px_120px_40px]">
+                          <button onClick={() => open(f)} className="flex min-w-0 items-center gap-3 text-left">
+                            <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-primary">
+                              {f.mime.startsWith("image/") && contentUrl(f) ? <img src={contentUrl(f)} alt="" className="size-full object-cover" /> : <FileGlyph mime={f.mime} className="size-4" />}
+                            </span>
+                            <span className="truncate text-sm font-medium">{f.name}</span>
+                          </button>
+                          <span className="hidden md:block"><StorageBadge storage={f.storage} /></span>
+                          <span className="hidden font-mono text-xs text-muted-foreground md:block">{formatSize(f.size)}</span>
+                          <span className="hidden text-xs text-muted-foreground md:block">{formatDate(f.created_at)}</span>
                           <ItemMenu file={f} onRename={() => setRenaming({ kind: "file", item: f })} onMove={() => setMoving({ kind: "file", item: f })} onDelete={() => setDeleting({ kind: "file", item: f })} />
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="overflow-hidden rounded-2xl border bg-card shadow-soft">
-                    <div className="hidden grid-cols-[minmax(0,1fr)_140px_100px_120px_40px] gap-4 border-b bg-muted/40 px-4 py-2.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground md:grid">
-                      <span>Name</span><span>Source</span><span>Size</span><span>Added</span><span />
+                      ))}
                     </div>
-                    {files.map((f) => (
-                      <div key={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b px-4 py-2.5 last:border-0 hover:bg-muted/40 md:grid-cols-[minmax(0,1fr)_140px_100px_120px_40px]">
-                        <button onClick={() => open(f)} className="flex min-w-0 items-center gap-3 text-left">
-                          <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-primary">
-                            {f.mime.startsWith("image/") && contentUrl(f) ? <img src={contentUrl(f)} alt="" className="size-full object-cover" /> : <FileGlyph mime={f.mime} className="size-4" />}
-                          </span>
-                          <span className="truncate text-sm font-medium">{f.name}</span>
-                        </button>
-                        <span className="hidden md:block"><StorageBadge storage={f.storage} /></span>
-                        <span className="hidden font-mono text-xs text-muted-foreground md:block">{formatSize(f.size)}</span>
-                        <span className="hidden text-xs text-muted-foreground md:block">{formatDate(f.created_at)}</span>
-                        <ItemMenu file={f} onRename={() => setRenaming({ kind: "file", item: f })} onMove={() => setMoving({ kind: "file", item: f })} onDelete={() => setDeleting({ kind: "file", item: f })} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </>
-          )}
-        </div>
-      </main>
+                  )}
+                </section>
+              </>
+            )}
+          </div>
+        </main>
 
-      {pageDrag && (
-        <div className="pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-3xl border-2 border-dashed border-primary bg-primary/10 backdrop-blur-sm">
-          <div className="rounded-2xl bg-card px-6 py-4 text-center shadow-elegant"><CloudUpload className="mx-auto mb-2 size-7 text-primary" /><p className="font-medium">Drop to upload to {currentName}</p></div>
-        </div>
-      )}
+        {pageDrag && (
+          <div className="pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-3xl border-2 border-dashed border-primary bg-primary/10 backdrop-blur-sm">
+            <div className="rounded-2xl bg-card px-6 py-4 text-center shadow-elegant"><CloudUpload className="mx-auto mb-2 size-7 text-primary" /><p className="font-medium">Drop to upload to {currentName}</p></div>
+          </div>
+        )}
 
-      <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} folderId={folderId} folderName={currentName} initialFiles={dropped}
-        onUploaded={() => { refresh(); toast.success("Upload complete"); }} onUnauthorized={() => setNeedLogin(true)} />
-      <NameDialog open={newFolder} onOpenChange={setNewFolder} title="New folder" description={`Inside ${currentName}`} cta="Create"
-        onSubmit={async (name) => { await guard(() => api.createFolder(name, folderId)); toast.success(`Folder “${name}” created`); refresh(); }} />
-      <NameDialog open={!!renaming} onOpenChange={(o) => !o && setRenaming(null)} title="Rename" initial={renaming?.item.name ?? ""} cta="Save"
-        onSubmit={async (name) => {
-          if (!renaming) return;
-          await guard(() => renaming.kind === "file" ? api.updateFile(renaming.item.id, { name }) : api.updateFolder(renaming.item.id, { name }));
-          toast.success("Renamed"); refresh();
-        }} />
-      <MoveDialog open={!!moving} onOpenChange={(o) => !o && setMoving(null)} title={`Move “${moving?.item.name ?? ""}”`}
-        {...(moving?.kind === "folder" ? { excludeId: moving.item.id } : {})}
-        onSubmit={async (target) => {
-          if (!moving) return;
-          await guard(() => moving.kind === "file" ? api.updateFile(moving.item.id, { folder_id: target }) : api.updateFolder(moving.item.id, { parent_id: target }));
-          toast.success("Moved"); refresh();
-        }} />
-      <ConfirmDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)} cta="Delete"
-        title={`Delete “${deleting?.item.name ?? ""}”?`}
-        description={deleting?.kind === "folder" ? "This folder and everything inside it will be removed from CloudHub." : "The file is removed from CloudHub only — the original in your source storage stays untouched."}
-        onConfirm={async () => {
-          if (!deleting) return;
-          await guard(() => deleting.kind === "file" ? api.deleteFile(deleting.item.id) : api.deleteFolder(deleting.item.id));
-          toast.success("Deleted"); refresh();
-        }} />
-      <ConnectTelegramDialog
-        open={connectTgOpen}
-        onOpenChange={setConnectTgOpen}
-        onConnected={() => refresh()}
-      />
-      <ConnectDriveDialog
-        open={connectDriveOpen}
-        onOpenChange={setConnectDriveOpen}
-        hasSavedConfig={Boolean(integrations.data?.drive.has_config)}
-        onConnected={() => refresh()}
-      />
-      <MediaViewer items={media} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />
-      <LoginDialog open={needLogin} onSuccess={() => { setNeedLogin(false); refresh(); }} />
-    </div>
+        <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} folderId={folderId} folderName={currentName} initialFiles={dropped}
+          onUploaded={() => { refresh(); toast.success("Upload complete"); }} onUnauthorized={() => setNeedLogin(true)} />
+        <NameDialog open={newFolder} onOpenChange={setNewFolder} title="New folder" description={`Inside ${currentName}`} cta="Create"
+          onSubmit={async (name) => { await guard(() => api.createFolder(name, folderId)); toast.success(`Folder “${name}” created`); refresh(); }} />
+        <NameDialog open={!!renaming} onOpenChange={(o) => !o && setRenaming(null)} title="Rename" initial={renaming?.item.name ?? ""} cta="Save"
+          onSubmit={async (name) => {
+            if (!renaming) return;
+            await guard(() => renaming.kind === "file" ? api.updateFile(renaming.item.id, { name }) : api.updateFolder(renaming.item.id, { name }));
+            toast.success("Renamed"); refresh();
+          }} />
+        <MoveDialog open={!!moving} onOpenChange={(o) => !o && setMoving(null)} title={`Move “${moving?.item.name ?? ""}”`}
+          {...(moving?.kind === "folder" ? { excludeId: moving.item.id } : {})}
+          onSubmit={async (target) => {
+            if (!moving) return;
+            await guard(() => moving.kind === "file" ? api.updateFile(moving.item.id, { folder_id: target }) : api.updateFolder(moving.item.id, { parent_id: target }));
+            toast.success("Moved"); refresh();
+          }} />
+        <ConfirmDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)} cta="Delete"
+          title={`Delete “${deleting?.item.name ?? ""}”?`}
+          description={deleting?.kind === "folder" ? "This folder and everything inside it will be removed from CloudHub." : "The file is removed from CloudHub only — the original in your source storage stays untouched."}
+          onConfirm={async () => {
+            if (!deleting) return;
+            await guard(() => deleting.kind === "file" ? api.deleteFile(deleting.item.id) : api.deleteFolder(deleting.item.id));
+            toast.success("Deleted"); refresh();
+          }} />
+        <ConnectTelegramDialog
+          open={connectTgOpen}
+          onOpenChange={setConnectTgOpen}
+          onConnected={() => refresh()}
+        />
+        <ConnectDriveDialog
+          open={connectDriveOpen}
+          onOpenChange={setConnectDriveOpen}
+          hasSavedConfig={Boolean(integrations.data?.drive.has_config)}
+          onConnected={() => refresh()}
+        />
+        <MediaViewer items={media} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />
+        <LoginDialog open={needLogin} onSuccess={() => { setNeedLogin(false); refresh(); }} />
+      </div>
+    </>
   );
 }
 

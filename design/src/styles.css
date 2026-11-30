@@ -1,33 +1,15 @@
 /*
- * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
- * - Keep every @import in this top block, above @theme and the rest of the file. Install an
- *   npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
- *   build resolves @import from the filesystem. Load those with a <link> in the head() of
- *   src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
+- Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
+- Keep every @import in this top block, above @theme and the rest of the file. Install an
+  npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
+  build resolves @import from the filesystem. Load those with a <link> in the head() of
+  src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
  */
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
-
-/*
- * Design system definition.
- *
- * The design lives in this file: oklch color tokens on the shadcn variables
- * (--background, --foreground, --primary, --secondary, --muted, --accent, ...) plus
- * new tokens as needed, font tokens, and custom styles and animations.
- *
- * The @theme inline block maps CSS custom properties to Tailwind utility
- * classes (e.g. --color-primary -> bg-primary, text-primary).
- *
- * The :root and .dark blocks define the actual color values using oklch.
- * All colors MUST use oklch format.
- *
- * To add a new semantic color:
- * 1. Add the variable to :root (light value) and .dark (dark value)
- * 2. Register it in @theme inline as --color-<name>: var(--<name>)
- */
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
@@ -145,4 +127,127 @@ video {
   width: auto !important;
   height: auto !important;
   object-fit: contain !important;
+}
+
+/* CloudHub welcome: a solid sky field, masked typography and a liquid exit. */
+.welcome-intro {
+  --welcome-wave-h: max(24vh, 140px);
+  will-change: transform;
+}
+
+.welcome-content { z-index: 1; }
+
+.welcome-letter {
+  opacity: 0;
+  animation: welcome-letter-in 700ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.welcome-kicker,
+.welcome-description {
+  opacity: 0;
+  animation: welcome-soft-in 900ms 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.welcome-description { animation-delay: 1350ms; }
+
+.welcome-title-line {
+  transform: translateY(115%) rotate(2deg);
+  transform-origin: left bottom;
+  animation: welcome-title-in 1100ms 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.welcome-title-second { animation-delay: 460ms; }
+
+.welcome-orbit {
+  position: absolute;
+  width: 0.13em;
+  height: 0.13em;
+  right: -0.22em;
+  top: 0.08em;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0;
+  animation: welcome-orbit-in 800ms 1250ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.welcome-progress { opacity: 0; animation: welcome-soft-in 700ms 1600ms ease-out forwards; }
+.welcome-progress > span > span {
+  animation: welcome-progress 3400ms 1650ms cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+.welcome-skip { opacity: 0; animation: welcome-soft-in 700ms 1750ms ease-out forwards; }
+
+.welcome-wave {
+  top: calc(100% - 2px);
+  height: var(--welcome-wave-h);
+}
+
+.welcome-wave-layer { will-change: transform; }
+
+.welcome-leaving {
+  pointer-events: none;
+  will-change: transform;
+  animation: welcome-liquid-exit 1600ms cubic-bezier(0.65, 0, 0.2, 1) forwards;
+}
+
+.welcome-leaving .welcome-content { animation: welcome-content-exit 600ms ease-in forwards; }
+.welcome-leaving .welcome-wave-front { animation: welcome-wave-drift 1500ms linear infinite; }
+.welcome-leaving .welcome-wave-back { animation: welcome-wave-drift 2300ms -700ms linear infinite reverse; }
+
+@keyframes welcome-letter-in {
+  from { opacity: 0; transform: translateY(0.8em) rotate(8deg); }
+  to { opacity: 1; transform: translateY(0) rotate(0); }
+}
+
+@keyframes welcome-soft-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes welcome-title-in {
+  from { transform: translateY(115%) rotate(2deg); }
+  to { transform: translateY(0) rotate(0); }
+}
+
+@keyframes welcome-orbit-in {
+  from { opacity: 0; transform: scale(0) translate(-20px, 20px); }
+  to { opacity: 1; transform: scale(1) translate(0, 0); }
+}
+
+@keyframes welcome-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes welcome-content-exit {
+  to { opacity: 0; transform: translateY(-30px); }
+}
+
+@keyframes welcome-wave-drift {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+
+/* One continuous move: no intermediate stops, so the easing never restarts mid-slide. */
+@keyframes welcome-liquid-exit {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, calc(-100% - var(--welcome-wave-h)), 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-intro,
+  .welcome-leaving,
+  .welcome-letter,
+  .welcome-kicker,
+  .welcome-description,
+  .welcome-title-line,
+  .welcome-orbit,
+  .welcome-progress,
+  .welcome-progress > span > span,
+  .welcome-skip,
+  .welcome-wave,
+  .welcome-leaving .welcome-content,
+  .welcome-leaving .welcome-wave-layer {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+  }
 }

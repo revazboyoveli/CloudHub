@@ -1,6 +1,3 @@
-// API client for the CloudHub storage backend.
-// Falls back to an in-memory demo store when no backend answers, so the UI stays usable in preview.
-
 export type StorageKey = "local" | "drive" | "telegram" | (string & {});
 export interface Storage { key: StorageKey; label: string; enabled: boolean }
 export interface FolderItem { id: number; name: string; files: number; folders: number }
@@ -85,7 +82,6 @@ export const api = {
     request<{ ok: true }>(`/api/files/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteFile: (id: number) => request<{ ok: true }>(`/api/files/${id}`, { method: "DELETE" }),
 
-  // Telegram auth & import
   telegramAuthStart: (body: { api_id: number; api_hash: string; phone: string }) =>
     request<{
       status: "code_sent" | "select_channel";
@@ -113,7 +109,6 @@ export const api = {
       body: JSON.stringify({ folder_id }),
     }),
 
-  // Google Drive auth & import
   driveAuthStart: (body: { client_id?: string; client_secret?: string; redirect_uri: string }) =>
     request<{ auth_url: string }>("/api/drive/auth/start", {
       method: "POST",
@@ -131,46 +126,53 @@ export function contentUrl(f: FileItem, download = false) {
   return `${API_BASE}/api/files/${f.id}/content${download ? "?download=1" : ""}`;
 }
 
+let uploadQueue: Promise<unknown> = Promise.resolve();
+
 export function uploadFile(
   file: File, storage: string, folderId: number | null, onProgress: (pct: number) => void,
 ): Promise<{ status: string; id?: number }> {
-  if (demoMode) {
-    return new Promise((resolve) => {
-      let p = 0;
-      const t = setInterval(() => {
-        p = Math.min(100, p + 8 + Math.random() * 18);
-        onProgress(Math.round(p));
-        if (p >= 100) {
-          clearInterval(t);
-          const id = nextId++;
-          db.files.push({ id, folder_id: folderId, name: file.name, size: file.size, mime: file.type || "application/octet-stream", storage, created_at: now(), preview: URL.createObjectURL(file) });
-          resolve({ status: "ok", id });
-        }
-      }, 120);
+  const run = () => {
+    if (demoMode) {
+      return new Promise<{ status: string; id?: number }>((resolve) => {
+        let p = 0;
+        const t = setInterval(() => {
+          p = Math.min(100, p + 8 + Math.random() * 18);
+          onProgress(Math.round(p));
+          if (p >= 100) {
+            clearInterval(t);
+            const id = nextId++;
+            db.files.push({ id, folder_id: folderId, name: file.name, size: file.size, mime: file.type || "application/octet-stream", storage, created_at: now(), preview: URL.createObjectURL(file) });
+            resolve({ status: "ok", id });
+          }
+        }, 120);
+      });
+    }
+    return new Promise<{ status: string; id?: number }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${API_BASE}/api/upload`);
+      const h = authHeader();
+      if (h["Authorization"]) xhr.setRequestHeader("Authorization", h["Authorization"]);
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
+      xhr.onload = () => {
+        if (xhr.status === 401) return reject(new UnauthorizedError());
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try { resolve(JSON.parse(xhr.responseText)); } catch { resolve({ status: "ok" }); }
+        } else reject(new Error(`Upload failed (${xhr.status})`));
+      };
+      xhr.onerror = () => reject(new Error("Network error"));
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("storage", storage);
+      if (folderId != null) fd.append("folder_id", String(folderId));
+      xhr.send(fd);
     });
-  }
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${API_BASE}/api/upload`);
-    const h = authHeader();
-    if (h["Authorization"]) xhr.setRequestHeader("Authorization", h["Authorization"]);
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
-    xhr.onload = () => {
-      if (xhr.status === 401) return reject(new UnauthorizedError());
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try { resolve(JSON.parse(xhr.responseText)); } catch { resolve({ status: "ok" }); }
-      } else reject(new Error(`Upload failed (${xhr.status})`));
-    };
-    xhr.onerror = () => reject(new Error("Network error"));
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("storage", storage);
-    if (folderId != null) fd.append("folder_id", String(folderId));
-    xhr.send(fd);
-  });
+  };
+
+  const task = uploadQueue.then(run, run);
+  uploadQueue = task.catch(() => {});
+  return task;
 }
 
-// Demo store
 function now() { return new Date().toISOString().slice(0, 19).replace("T", " "); }
 interface DemoFolder { id: number; name: string; parent_id: number | null }
 let nextId = 100;

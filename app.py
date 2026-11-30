@@ -1,8 +1,3 @@
-"""CloudHub: One workspace, multiple storages.
-
-Files are stored in backends (Home Drive, Google Drive, Telegram),
-while the folder structure is kept in a single SQLite database (hub.db).
-"""
 from collections import deque
 import hmac
 import mimetypes
@@ -42,7 +37,7 @@ def _find_ffmpeg():
     if exe:
         return exe
     try:
-        import imageio_ffmpeg  # type: ignore
+        import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:
         return None
@@ -51,7 +46,6 @@ def _find_ffmpeg():
 FFMPEG_BIN = _find_ffmpeg()
 
 
-# ------------------------------------------------------------------------ Auth
 @app.before_request
 def require_auth():
     if not PASSWORD:
@@ -71,7 +65,6 @@ def http_error(e):
     return jsonify(error=e.description or e.name), e.code
 
 
-# -------------------------------------------------------------------- Database
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS folders(
   id INTEGER PRIMARY KEY,
@@ -86,9 +79,9 @@ CREATE TABLE IF NOT EXISTS files(
   name TEXT NOT NULL,
   size INTEGER NOT NULL DEFAULT 0,
   mime TEXT,
-  storage TEXT NOT NULL,        -- local / drive / telegram
-  storage_ref TEXT NOT NULL,    -- file reference in that storage
-  fingerprint TEXT,             -- name|size|mtime for duplicate detection
+  storage TEXT NOT NULL,
+  storage_ref TEXT NOT NULL,
+  fingerprint TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS files_folder ON files(folder_id);
@@ -124,7 +117,6 @@ def close_db(_exc):
         db.close()
 
 
-# -------------------------------------------------------------------- Backends
 class Backend:
     key = ""
     label = ""
@@ -179,8 +171,7 @@ BACKENDS = {
     "telegram": TelegramBackend(),
 }
 
-
-# --------------------------------------------- Background Video Cache & 480p
+_STREAM_LOCK = threading.Lock()
 _QUEUE_LOCK = threading.Lock()
 _VIDEO_QUEUE = deque()
 _QUEUED_IDS = set()
@@ -208,7 +199,6 @@ def _cleanup_video_cache(fid: int):
 
 
 def queue_video_prep(fid: int, priority: bool = False):
-    """Caches video on local SSD in the background and prepares a lightweight 480p fast stream."""
     global _WORKER_STARTED
     if _fast_path(fid).exists():
         return
@@ -240,7 +230,7 @@ def _video_prep_worker():
             continue
         try:
             _process_single_video(fid)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             print(f"[video-prep] #{fid} error: {exc}")
         finally:
             with _QUEUE_LOCK:
@@ -266,7 +256,7 @@ def _process_single_video(fid: int):
         if not orig_file.exists():
             part_orig = ORIG_CACHE / f"{fid}.{uuid.uuid4().hex[:6]}.part"
             try:
-                with open(part_orig, "wb") as out:
+                with _STREAM_LOCK, open(part_orig, "wb") as out:
                     for chunk in b.iter_bytes(row["storage_ref"], 0, row["size"] or 0):
                         out.write(chunk)
                 os.replace(part_orig, orig_file)
@@ -312,7 +302,6 @@ def _process_single_video(fid: int):
             part_fast.unlink(missing_ok=True)
 
 
-# --------------------------------------------------------------------- Helpers
 def clean_name(name):
     name = (name or "").replace("\\", "/").split("/")[-1].strip()
     return name or "file"
@@ -343,7 +332,6 @@ def descendant_ids(db, fid):
     return [r["id"] for r in rows]
 
 
-# ----------------------------------------------------------------------- Pages
 @app.get("/")
 def index():
     return send_from_directory(BASE / "static", "index.html")
@@ -354,7 +342,6 @@ def api_storages():
     return jsonify([{"key": b.key, "label": b.label, "enabled": b.enabled} for b in BACKENDS.values()])
 
 
-# --------------------------------------------------------------------- Folders
 @app.get("/api/list")
 def api_list():
     db = get_db()
@@ -455,13 +442,16 @@ def api_folder_delete(fid):
         _cleanup_video_cache(r["id"])
         b = BACKENDS.get(r["storage"])
         if b and b.enabled:
-            b.delete(r["storage_ref"])
+            if b.streams:
+                with _STREAM_LOCK:
+                    b.delete(r["storage_ref"])
+            else:
+                b.delete(r["storage_ref"])
     db.execute("DELETE FROM folders WHERE id=?", (fid,))
     db.commit()
     return jsonify(ok=True)
 
 
-# ----------------------------------------------------------------------- Files
 @app.post("/api/upload")
 def api_upload():
     db = get_db()
@@ -485,10 +475,14 @@ def api_upload():
 
     name = clean_name(f.filename)
     try:
-        ref, size = backend.save(f, name)
+        if backend.streams:
+            with _STREAM_LOCK:
+                ref, size = backend.save(f, name)
+        else:
+            ref, size = backend.save(f, name)
     except ValueError as e:
         abort(400, str(e))
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         abort(502, f"{backend.label}: {e}")
     mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
     try:
@@ -498,7 +492,11 @@ def api_upload():
             (folder_id, name, size, mime, backend.key, ref, fp),
         )
     except sqlite3.IntegrityError:
-        backend.delete(ref)
+        if backend.streams:
+            with _STREAM_LOCK:
+                backend.delete(ref)
+        else:
+            backend.delete(ref)
         return jsonify(status="duplicate")
     db.commit()
     if mime.startswith("video/"):
@@ -524,7 +522,6 @@ def api_file_stream_status(fid):
 
 
 def stream_response(row, backend):
-    """Streams non-local files with HTTP Range support."""
     size = row["size"] or 0
     start, end, status = 0, size - 1, 200
     m = re.fullmatch(r"bytes=(\d*)-(\d*)", request.headers.get("Range", "").strip())
@@ -545,7 +542,12 @@ def stream_response(row, backend):
         headers["Content-Range"] = f"bytes {start}-{end}/{size}"
     if request.args.get("download"):
         headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + quote(row["name"])
-    body = backend.iter_bytes(row["storage_ref"], start, length) if length else iter(())
+
+    def _locked_iter():
+        with _STREAM_LOCK:
+            yield from backend.iter_bytes(row["storage_ref"], start, length)
+
+    body = _locked_iter() if length else iter(())
     return Response(body, status=status, headers=headers, mimetype=row["mime"] or "application/octet-stream")
 
 
@@ -560,6 +562,7 @@ def api_file_content(fid):
 
     as_download = bool(request.args.get("download"))
     quality = request.args.get("quality", "original")
+    mime = r["mime"] or ""
 
     if quality == "fast" and not as_download and _fast_path(fid).exists():
         return send_file(_fast_path(fid), mimetype="video/mp4", conditional=True)
@@ -567,20 +570,41 @@ def api_file_content(fid):
     if b.streams and _orig_cache_path(fid).exists():
         return send_file(
             _orig_cache_path(fid),
-            mimetype=r["mime"],
+            mimetype=mime,
             conditional=True,
             download_name=r["name"],
             as_attachment=as_download,
         )
 
-    if (r["mime"] or "").startswith("video/") and not as_download:
+    if b.streams and mime.startswith("image/") and (r["size"] or 0) > 0:
+        orig_file = _orig_cache_path(fid)
+        part_orig = ORIG_CACHE / f"{fid}.{uuid.uuid4().hex[:6]}.part"
+        try:
+            with _STREAM_LOCK, open(part_orig, "wb") as out:
+                for chunk in b.iter_bytes(r["storage_ref"], 0, r["size"] or 0):
+                    out.write(chunk)
+            os.replace(part_orig, orig_file)
+            if orig_file.exists() and orig_file.stat().st_size > 0:
+                return send_file(
+                    orig_file,
+                    mimetype=mime,
+                    conditional=True,
+                    download_name=r["name"],
+                    as_attachment=as_download,
+                )
+        except Exception as exc:
+            print(f"[image-cache] #{fid} error: {exc}")
+        finally:
+            part_orig.unlink(missing_ok=True)
+
+    if mime.startswith("video/") and not as_download:
         queue_video_prep(fid, priority=True)
 
     if b.streams:
         return stream_response(r, b)
     return send_file(
         b.path(r["storage_ref"]),
-        mimetype=r["mime"],
+        mimetype=mime,
         conditional=True,
         download_name=r["name"],
         as_attachment=as_download,
@@ -632,19 +656,16 @@ def api_file_thumbnail(fid: int):
     if not b or not b.enabled:
         abort(404)
 
-    # 1. Check if video is already cached locally on SSD
     for cached in (_fast_path(fid), _orig_cache_path(fid)):
         if cached.exists() and _extract_random_frame(cached, thumb_path):
             return send_file(thumb_path, mimetype="image/jpeg")
 
-    # 2. Local storage video
     if not b.streams:
         orig = b.path(r["storage_ref"])
         if orig.exists() and _extract_random_frame(orig, thumb_path):
             return send_file(thumb_path, mimetype="image/jpeg")
         abort(404)
 
-    # 3. Remote streaming video (Telegram / Google Drive)
     size = r["size"] or 0
     if size <= 0:
         abort(404)
@@ -655,18 +676,17 @@ def api_file_thumbnail(fid: int):
     os.close(fd)
     tmp_path = Path(tmp_name)
     try:
-        with open(tmp_path, "wb") as out:
+        with _STREAM_LOCK, open(tmp_path, "wb") as out:
             for chunk in b.iter_bytes(r["storage_ref"], 0, sample_len):
                 out.write(chunk)
         if _extract_random_frame(tmp_path, thumb_path):
             return send_file(thumb_path, mimetype="image/jpeg")
 
-        # Fallback for .MOV files whose metadata (moov atom) is at the end of the file
         orig_file = _orig_cache_path(fid)
         if not orig_file.exists():
             part_orig = ORIG_CACHE / f"{fid}.{uuid.uuid4().hex[:6]}.part"
             try:
-                with open(part_orig, "wb") as out:
+                with _STREAM_LOCK, open(part_orig, "wb") as out:
                     for chunk in b.iter_bytes(r["storage_ref"], 0, size):
                         out.write(chunk)
                 os.replace(part_orig, orig_file)
@@ -674,7 +694,7 @@ def api_file_thumbnail(fid: int):
                 part_orig.unlink(missing_ok=True)
         if orig_file.exists() and _extract_random_frame(orig_file, thumb_path):
             return send_file(thumb_path, mimetype="image/jpeg")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"[thumb] #{fid} error: {exc}")
     finally:
         tmp_path.unlink(missing_ok=True)
@@ -707,13 +727,16 @@ def api_file_delete(fid):
     _cleanup_video_cache(fid)
     b = BACKENDS.get(r["storage"])
     if b and b.enabled:
-        b.delete(r["storage_ref"])
+        if b.streams:
+            with _STREAM_LOCK:
+                b.delete(r["storage_ref"])
+        else:
+            b.delete(r["storage_ref"])
     db.execute("DELETE FROM files WHERE id=?", (fid,))
     db.commit()
     return jsonify(ok=True)
 
 
-# -------------------------------------------------------------------- Telegram
 @app.post("/api/telegram/import")
 def api_telegram_import():
     b = BACKENDS["telegram"]
@@ -724,8 +747,9 @@ def api_telegram_import():
     if not folder_exists(db, folder_id):
         abort(404, "Folder not found")
     try:
-        items = b.list_media()
-    except Exception as e:  # noqa: BLE001
+        with _STREAM_LOCK:
+            items = b.list_media()
+    except Exception as e:
         abort(502, f"Telegram: {e}")
     added = 0
     for it in items:
@@ -739,7 +763,6 @@ def api_telegram_import():
     return jsonify(added=added, total=len(items))
 
 
-# ------------------------------------------------------------------------ Sync
 @app.post("/api/sync/check")
 def api_sync_check():
     fps = (request.get_json(silent=True) or {}).get("fingerprints", [])
@@ -755,7 +778,6 @@ def api_sync_check():
 init()
 
 
-# ------------------------------------------------------ Web Integrations & Auth
 @app.get("/api/integrations/status")
 def api_integrations_status():
     tg = BACKENDS["telegram"]
@@ -777,7 +799,7 @@ def api_telegram_auth_start():
             phone=data["phone"],
         )
         return jsonify(res)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         abort(400, f"Telegram: {e}")
 
 
@@ -790,7 +812,7 @@ def api_telegram_auth_verify():
             password=data.get("password", ""),
         )
         return jsonify(res)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         abort(400, f"Telegram: {e}")
 
 
@@ -802,7 +824,7 @@ def api_telegram_auth_channel():
             channel_id=str(data.get("channel_id") or "me"),
         )
         return jsonify(res)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         abort(400, f"Telegram: {e}")
 
 
@@ -815,7 +837,7 @@ def api_drive_auth_start():
             gd.save_config(data["client_id"], data["client_secret"])
         redirect_uri = f"{request.scheme}://{request.host}/api/drive/auth/callback"
         return jsonify(auth_url=gd.build_auth_url(redirect_uri))
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         abort(400, f"Google Drive: {e}")
 
 
@@ -828,7 +850,7 @@ def api_drive_auth_callback():
     redirect_uri = f"{request.scheme}://{request.host}/api/drive/auth/callback"
     try:
         gd.exchange_code(code, redirect_uri)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         abort(400, f"Google Drive: {e}")
     return Response(
         "<script>if(window.opener){window.opener.postMessage('gdrive-connected','*');window.close();}else{location.href='/';}</script>",
@@ -846,8 +868,9 @@ def api_drive_import():
     if not folder_exists(db, folder_id):
         abort(404, "Folder not found")
     try:
-        items = gd.list_files()
-    except Exception as e:  # noqa: BLE001
+        with _STREAM_LOCK:
+            items = gd.list_files()
+    except Exception as e:
         abort(502, f"Google Drive: {e}")
     added = 0
     for it in items:
